@@ -1,201 +1,79 @@
-# model-quantization-recipes
+# Model Quantization Recipes
 
-![Python](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)
-![Package Manager](https://img.shields.io/badge/Package%20Manager-uv-DE5FE9)
-![Quantization](https://img.shields.io/badge/Quantization-FP8%20%7C%20NVFP4%20%7C%20AWQ-0F766E)
-![License](https://img.shields.io/badge/License-BSD--3--Clause-2563EB)
+Quantize language, multimodal, and speech models for NVIDIA GPUs. Start with a published checkpoint or follow a recipe to calibrate your own weights, export a checkpoint, and evaluate it on your target hardware.
 
-Practical quantization recipes for large language models and speech models, from model preparation through deployment-oriented validation.
+[Recipes](#choose-a-recipe) · [Quick start](#quick-start) · [Speech benchmarks](#speech-benchmarks) · [Contributing](CONTRIBUTING.md)
 
-`model-quantization-recipes` collects reproducible workflows for FP8, NVFP4, AWQ, and TensorRT-based inference. Each recipe is designed as a self-contained engineering reference with its own dependencies, runbook, validation notes, and expected outputs so teams can evaluate and adapt quantization flows with less setup overhead.
+[![Qwen3-ASR on RTX 5090. FP8 delivers 26% higher throughput with 34% smaller weights than BF16. Word error rate rises by 0.26 percentage points.](docs/assets/qwen3-asr.svg)](#speech-benchmarks)
 
-## Highlights
+## Choose a recipe
 
-- Recipe-oriented structure for repeatable quantization work across LLM and ASR models
-- Dedicated optional dependency groups installed with `uv sync --extra <recipe-name>`
-- Support for NVIDIA ModelOpt, llmcompressor, Hugging Face export flows, vLLM serving, and TensorRT-oriented deployment paths
-- Hardware-aware examples spanning data-center GPUs and edge deployment scenarios
-- Documented benchmark results for the Qwen3-ASR optimization workflow
+Select a model for setup instructions or open a published checkpoint on Hugging Face.
 
-## Overview
+| Model | Toolkit | Quantization formats | Published checkpoints |
+| :--- | :--- | :--- | :--- |
+| [Gemma 4](recipes/gemma4/) | ModelOpt | FP8, MXFP8, NVFP4, INT4 AWQ, INT8 SmoothQuant | [E4B FP8](https://huggingface.co/vrfai/gemma-4-E4B-it-fp8) · [31B FP8](https://huggingface.co/vrfai/gemma-4-31B-it-fp8) |
+| [Qwen3.6-27B](recipes/qwen36-27b/) | llmcompressor | FP8, NVFP4, INT8, INT4 | [FP8](https://huggingface.co/vrfai/Qwen3.6-27B-FP8) · [NVFP4](https://huggingface.co/vrfai/Qwen3.6-27B-NVFP4) |
+| [Qwen3.6-35B-A3B](recipes/qwen36-moe-35b-nvfp4/) | ModelOpt | FP8, NVFP4, INT8 | [NVFP4](https://huggingface.co/vrfai/Qwen3.6-35B-A3B-NVFP4) |
+| [Cosmos Reason2](recipes/cosmos-reason2/) | llmcompressor | NVFP4 | [2B NVFP4](https://huggingface.co/vrfai/Cosmos-Reason2-2B-NVFP4) · [8B NVFP4](https://huggingface.co/vrfai/Cosmos-Reason2-8B-NVFP4) |
+| [Qwen3-ASR 1.7B](recipes/qwen3-asr/) | ModelOpt | FP8, NVFP4, INT8 SmoothQuant, INT4 AWQ | [All four formats](recipes/qwen3-asr/README.md#pretrained-checkpoints-vllm) |
 
-The repository currently includes:
+## Quick start
 
-| Recipe | Primary scope | Install |
-|--------|---------------|---------|
-| `recipes/gemma4/` | Generic Gemma4 quantization with NVIDIA ModelOpt and Hugging Face export | `uv sync --extra gemma4` |
-| `recipes/qwen3-asr/` | ASR quantization and inference optimization for vLLM, TensorRT-Edge-LLM, and quantization-aware distillation (QAD) | `uv sync --extra qwen3-asr` |
-| `recipes/qwen36-27b/` | Universal causal LLM quantization with llmcompressor | `uv sync --extra qwen36-27b` |
-| `recipes/qwen36-moe-35b-nvfp4/` | INT8, FP8, and NVFP4 quantization for hybrid MoE models | `uv sync --extra qwen36-moe-35b-nvfp4` |
-| `recipes/cosmos-reason2/` | NVFP4 quantization for Cosmos Reason2 (2B, 8B) with llmcompressor and Hugging Face export | `uv sync --extra cosmos-reason2` |
+**Use existing weights.** Pick a checkpoint above and check that your runtime supports its format. The [Gemma 4 guide](recipes/gemma4/README.md#using-published-checkpoints) includes loading examples for Transformers and vLLM.
 
-## Architecture
+**Quantize your own weights.** Check the recipe’s GPU memory requirements, prepare a local checkpoint, and activate a separate Python 3.10–3.12 environment for each recipe.
 
-![Architecture](chart.png)
+> [!IMPORTANT]
+> The root dependency groups pin incompatible versions of Transformers, so `uv sync --extra` can fail even for a single recipe. Review the dependency pins in the recipe’s own `requirements.txt` before installing. For Gemma 4, ModelOpt 0.39 requires PyTorch 2.6 or later, and its `all` extra requires Datasets 3.0 or later while the recipe pins 2.19.0.
 
-Representative model architecture from the Qwen3-ASR recipe:
-
-![Qwen3-ASR model architecture](recipes/qwen3-asr/assets/modelArchitectures.png)
-
-Representative TensorRT workflow from the Qwen3-ASR recipe:
-
-![TensorRT workflow](recipes/qwen3-asr/assets/workFlowTensorRTLLM.png)
-
-## Installation
-
-Install only the dependencies required for the recipe you plan to run:
-
-```bash
-uv sync --extra gemma4
-uv sync --extra qwen3-asr
-uv sync --extra qwen36-27b
-uv sync --extra qwen36-moe-35b-nvfp4
-uv sync --extra cosmos-reason2
-```
-
-## Quick Start
-
-Example: run the Gemma4 quantization flow.
-
-```bash
-uv sync --extra gemma4
-cd recipes/gemma4
-MODEL_PATH=/path/to/gemma4-checkpoint QUANTIZATION=fp8 bash quantize.sh
-```
-
-For recipe-specific setup, environment variables, and runtime guidance, use the corresponding recipe README.
-
-## Usage
-
-### Gemma4
+For example, to export a Gemma 4 FP8 checkpoint, run the following from the repository root on a configured GPU host. Replace the model path with your local checkpoint directory.
 
 ```bash
 cd recipes/gemma4
-python quantize_gemma4.py \
-  --model_path /path/to/gemma4-model \
-  --output_path /path/to/output \
-  --quantization nvfp4 \
-  --model_dtype bfloat16
+MODEL_PATH=/path/to/gemma-4 \
+OUTPUT_PATH=./gemma-4-fp8 \
+QUANTIZATION=fp8 \
+bash quantize.sh
 ```
 
-### Qwen36 27B
+The script uses 512 calibration samples by default. Inspect `gemma-4-fp8/quantize_decisions.txt` to see which layers were quantized.
 
-```bash
-cd recipes/qwen36-27b
-python quantize.py \
-  --model_path ./my-model \
-  --output_path ./my-model-FP8 \
-  --scheme FP8 \
-  --max_memory_per_gpu 76
-```
+## Qwen3-ASR workflows
 
-### Qwen36 MoE 35B NVFP4
+| Goal | Guide | Output |
+| :--- | :--- | :--- |
+| Serve speech recognition over HTTP on an RTX GPU | [vLLM](recipes/qwen3-asr/vllm/) | FP8 or NVFP4 checkpoint for serving |
+| Run inference on Jetson Orin Nano | [TensorRT-Edge-LLM](recipes/qwen3-asr/trt-edgellm/) | INT8 or INT4 engine |
+| Recover accuracy after quantization | [Quantization-aware distillation](recipes/qwen3-asr/llm-qad/) | Trained student checkpoint |
 
-```bash
-cd recipes/qwen36-moe-35b-nvfp4
-python3 quantize.py \
-  --model_path ./model \
-  --output_path ./model-fp8 \
-  --quant_dtype fp8
-```
+Run `make -C recipes/qwen3-asr help` from the repository root to list available commands.
 
-### Qwen3-ASR
+## Speech benchmarks
 
-```bash
-uv sync --extra qwen3-asr
-make -C recipes/qwen3-asr setup-submodules
-```
+In the [Qwen3-ASR 1.7B measurements](recipes/qwen3-asr/README.md#results-summary), **FP8 increased throughput by 26% and reduced weight size by 34% compared with BF16** on an RTX 5090. Word error rate (WER) increased by 0.26 percentage points. NVFP4 used the least memory for weights.
 
-The Qwen3-ASR recipe provides three deployment paths:
+### RTX 5090 · vLLM · concurrency 1
 
-- `vllm/` for online HTTP serving on RTX-class systems
-- `trt-edgellm/` for on-device edge inference on Jetson Orin Nano
-- `llm-qad/` for quantization-aware distillation to recover accuracy post-PTQ
+| Format | WER ↓ | Requests/s ↑ | Weight size ↓ |
+| :--- | ---: | ---: | ---: |
+| BF16 | **7.34%** | 15.42 | 3.87 GB |
+| FP8 | 7.60% | **19.37** | 2.55 GB |
+| NVFP4 | 10.73% | 15.77 | **1.99 GB** |
 
-### Cosmos Reason2
+### Jetson Orin Nano 8 GB · TensorRT-Edge-LLM
 
-```bash
-cd recipes/cosmos-reason2
+| Format | WER ↓ | Samples/s ↑ | Unified RAM ↓ |
+| :--- | ---: | ---: | ---: |
+| INT8 SmoothQuant | 9.07% | 1.29 | 4.2 GB |
+| INT4 AWQ | **8.69%** | **1.72** | **3.3 GB** |
 
-# Quantize 2B model
-MODEL_PATH=/path/to/Cosmos-Reason2-2B OUTPUT_PATH=/path/to/output ./quantize.sh
-
-# Quantize 8B model
-MODEL_PATH=/path/to/Cosmos-Reason2-8B OUTPUT_PATH=/path/to/output ./quantize.sh
-```
-
-## Benchmark and Results
-
-Representative results from `recipes/qwen3-asr/`:
-
-### vLLM on RTX 5090
-
-| Model | WER | RTF | Throughput | Weights |
-|-------|-----|-----|------------|---------|
-| BF16 | 7.34% | 0.0190 | 15.42 req/s | 3.87 GB |
-| FP8 | 7.60% | 0.0152 | 19.37 req/s | 2.55 GB |
-| NVFP4 | 10.73% | 0.0186 | 15.77 req/s | 1.99 GB |
-
-### TensorRT-Edge-LLM on Jetson Orin Nano 8 GB
-
-| Format | WER | RTF | Throughput | RAM |
-|--------|-----|-----|------------|-----|
-| INT8 SmoothQuant | 9.07% | 0.2190 | 1.29 samples/s | 4.2 GB |
-| INT4 AWQ | 8.69% | 0.1641 | 1.72 samples/s | 3.3 GB |
-
-For the edge results, Jetson measurements use unified memory while RTX measurements report model weights in VRAM, so memory figures are not directly comparable.
-
-## Project Structure
-
-```text
-.
-├── pyproject.toml
-├── CONTRIBUTING.md
-├── recipes/
-│   ├── _template/
-│   ├── cosmos-reason2/
-│   ├── gemma4/
-│   ├── qwen3-asr/
-│   ├── qwen36-27b/
-│   └── qwen36-moe-35b-nvfp4/
-└── README.md
-```
-
-Each recipe should remain self-contained:
-
-- `README.md`: purpose, hardware, dependencies, runbook, and expected outputs
-- `scripts/` or top-level runner scripts: reproducible entrypoints
-- `artifacts/` or `runtime/`: example assets when needed
-- Root `pyproject.toml`: optional dependency groups for recipe-specific installation
-
-## Adding a Recipe
-
-Use `recipes/_template/README.md` as the baseline for new recipe documentation. Each recipe should document its purpose, dependencies, tested environment, execution steps, and expected outputs.
-
-## Roadmap
-
-- Expand recipe coverage across additional model families and deployment targets
-- Continue standardizing validation metadata and reproducible setup instructions
-- Add more benchmark summaries as additional recipes mature
+Compare formats within each table. The Jetson figures measure unified memory usage, while the RTX figures cover model weights only.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution requirements, documentation expectations, and review guidance.
+Start with the [recipe template](recipes/_template/README.md) and follow the [contribution guide](CONTRIBUTING.md). Include the hardware, package versions, calibration settings, and validation results needed to reproduce your run.
 
-## Contributors
+**Contributors** · [Quang Nguyen](https://github.com/quangnd-vr) · [Hung Ho](https://github.com/hungho77) · [An Thai Le](https://github.com/anindex)
 
-- [Quang Nguyen](https://github.com/quangnd-vr)
-- [Hung Ho](https://github.com/hungho77)
-- [An Thai Le](https://github.com/anindex)
-
-## License
-
-BSD-3-Clause
-
-## References
-
-- [Qwen3-ASR Technical Report](https://arxiv.org/abs/2601.21337)
-- [Qwen3-ASR Model](https://huggingface.co/Qwen/Qwen3-ASR-1.7B)
-- [NVIDIA ModelOpt Documentation](https://nvidia.github.io/TensorRT-Model-Optimizer/)
-- [TensorRT-Edge-LLM Documentation](https://nvidia.github.io/TensorRT-Edge-LLM/0.6.0/developer_guide/getting-started/installation.html)
-- [vLLM Documentation](https://docs.vllm.ai)
+[BSD 3-Clause License](LICENSE) · [Security policy](SECURITY.md)
